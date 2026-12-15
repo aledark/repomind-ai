@@ -1,0 +1,19 @@
+{
+  "app": "python app.py",
+  "context": {
+    "organization": "repomind-ai-lab",
+    "repositories": ["payment-service", "order-service"],
+    "engine_repository": "repomind-ai",
+    "secret_name": "repomind/github",
+    "documentation_bucket_name": "YOUR_DOCUMENTATION_BUCKET",
+    "model_id": "amazon.nova-micro-v1:0",
+    "region": "us-east-1",
+    "schedule_expression": "cron(0 8 * * ? *)",
+    "schedule_timezone": "America/Bogota",
+    "schedule_enabled": false,
+    "max_files": 20,
+    "max_file_bytes": 20000,
+    "max_context_bytes": 100000,
+    "max_output_tokens": 4096
+  }
+}
