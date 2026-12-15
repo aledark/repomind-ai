@@ -1,0 +1,18 @@
+Analiza el README de un proyecto de trabajo y devuelve SOLO un objeto JSON válido,
+sin texto adicional, sin explicaciones y sin bloques de código, con exactamente estas claves:
+
+- "nombre": nombre del proyecto (string)
+- "descripcion": resumen en una sola frase (string)
+- "usa_ml": true si el proyecto entrena, evalúa, despliega o consume modelos de machine
+  learning o IA; false en caso contrario (boolean)
+- "tipos_modelo": lista de tipos de modelo, por ejemplo "clasificacion", "regresion",
+  "series de tiempo", "clustering", "LLM", "vision computacional", "NLP", "recomendacion";
+  lista vacía si no aplica
+- "lenguajes": lista de lenguajes de programación usados (en minúsculas)
+- "frameworks": lista de frameworks o librerías, por ejemplo "scikit-learn", "pytorch", "react"
+- "servicios_aws": lista de servicios de AWS mencionados como usados (en minúsculas), por ejemplo "s3", "lambda", "sagemaker"; lista vacía si no aplica
+
+Reglas:
+- Si un dato no aparece explícitamente en el README, usa null (escalares) o [] (listas).
+- No inventes información. Un proyecto solo es de ML si el README lo indica.
+- Mencionar "data science" o "análisis de datos" sin modelos NO cuenta como usa_ml=true.
