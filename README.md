@@ -45,7 +45,7 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-Se abre en `http://localhost:8501`. Necesitas credenciales de AWS configuradas con permiso `lambda:InvokeFunction` sobre `kb-proyectos-agente`. Si usas un perfil, define `AWS_PROFILE` antes de ejecutar.
+Se abre en `http://localhost:8501`. Necesitas credenciales de AWS configuradas con permiso `lambda:InvokeFunction` sobre `repomind-ai`. Si usas un perfil, define `AWS_PROFILE` antes de ejecutar.
 
 ## Cómo usar la interfaz
 
