@@ -27,6 +27,8 @@ README.md en S3 → EventBridge → Lambda kb-proyectos-ingest
 
 ### 2. Consulta (agente)
 
+Se puede preguntar desde la interfaz de chat de la raíz del repo (`app.py`) o desde la CLI con `aws lambda invoke`.
+
 ```
 Pregunta → Lambda kb-proyectos-agente (Nova Micro con Converse + herramientas)
               ├─ consultar_catalogo(campo, valor)  → conteos y listados exactos
@@ -55,6 +57,7 @@ Una búsqueda vectorial devuelve solo los fragmentos más parecidos (por ejemplo
 | `ingest/extraer_catalogo.txt` | Prompt que extrae el catálogo de cada README. |
 | `agente/handler.py` | Lógica del agente: herramientas, bucle de Converse y límite de 6 vueltas. |
 | `agente/agente_sistema.txt` | Prompt del agente: reglas de uso de herramientas, idioma y formato. |
+| `../app.py` | Interfaz de chat local (Streamlit) que invoca al agente con boto3. |
 
 ## Modelos
 

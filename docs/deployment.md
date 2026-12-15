@@ -76,7 +76,21 @@ repomind-docs-<ACCOUNT_ID>/
 
 No subas archivos manualmente a `catalogo/` ni `manifiestos/`.
 
-## Exponer el agente como endpoint (opcional)
+## Interfaz de consulta (chat local)
+
+La forma más simple de preguntarle al agente es la interfaz de Streamlit en la raíz del repo. Llama a la Lambda con boto3, así que no necesita Function URL ni API Gateway.
+
+```bash
+python -m venv .venv
+.venv\Scripts\activate          # Windows (PowerShell)
+# source .venv/bin/activate     # macOS / Linux
+pip install -r requirements.txt
+streamlit run app.py
+```
+
+Requiere credenciales de AWS con `lambda:InvokeFunction` sobre `kb-proyectos-agente`, que ya está incluido en la política de despliegue. Para cambiar los ejemplos de la barra lateral, edita `EJEMPLOS` en `app.py`.
+
+## Exponer el agente como endpoint (opcional, para otras aplicaciones)
 
 ```bash
 aws lambda create-function-url-config --function-name kb-proyectos-agente \
