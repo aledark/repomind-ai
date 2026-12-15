@@ -1,205 +1,229 @@
 # RepoMind Documentation Engine
 
-Automatically maintain root `README.md` files in explicitly configured GitHub
-repositories using Amazon Bedrock. The same Markdown is mirrored to private S3,
-with synchronization checkpoints in DynamoDB.
+Mantiene automáticamente los archivos `README.md` de la raíz de los repositorios
+de GitHub configurados explícitamente mediante Amazon Bedrock. El mismo Markdown
+se replica en S3 privado, con puntos de control de sincronización en DynamoDB.
 
-**Status:** deployed in `us-east-1` with the scheduler disabled. Initial README
-generation, GitHub/S3 content equality, DynamoDB state, and an unchanged repeat
-were validated live for both configured repositories. A user code change in
-`order-service` also updated its README, followed by a successful no-change repeat.
-This project implements Documentation Engine;
-the sample payment/order services are documentation inputs and are never run here.
-The deployed configuration now targets an existing, externally managed bucket.
-README publication to this new destination remains pending a relevant repository
-change and a subsequent Lambda invocation.
+**Estado:** desplegado en `us-east-1` con el programador deshabilitado. Se validaron
+en el entorno real la generación inicial del README, la igualdad del contenido en
+GitHub/S3, el estado en DynamoDB y una repetición sin cambios para ambos repositorios
+configurados. Un cambio de código del usuario en `order-service` también actualizó
+su README, seguido de una repetición exitosa sin cambios.
+Este proyecto implementa Documentation Engine; los servicios de ejemplo de pagos
+y pedidos son entradas para la documentación y nunca se ejecutan aquí.
+La configuración desplegada ahora apunta a un bucket existente administrado
+externamente. La publicación del README en este nuevo destino queda pendiente de
+un cambio relevante en el repositorio y una posterior invocación de Lambda.
 
-## Architecture
+## Arquitectura
 
 ```mermaid
 flowchart LR
     Schedule[EventBridge Scheduler] --> Processor[Lambda Documentation Engine]
-    Manual[Manual invocation] --> Processor
+    Manual[Invocación manual] --> Processor
     Secret[Secrets Manager] -->|GitHub PAT| Processor
-    Processor <-->|Commits and README| GitHub[GitHub REST API]
-    Processor <-->|Bounded context and Markdown| Bedrock[Bedrock Converse]
-    Processor <-->|Synchronization state| State[DynamoDB]
-    Processor -->|README.md| Bucket[Private versioned S3]
+    Processor <-->|Commits y README| GitHub[GitHub REST API]
+    Processor <-->|Contexto acotado y Markdown| Bedrock[Bedrock Converse]
+    Processor <-->|Estado de sincronización| State[DynamoDB]
+    Processor -->|README.md| Bucket[S3 privado con versionamiento]
     Processor --> Logs[CloudWatch Logs]
-    Bucket -->|Object events| Events[Default EventBridge bus]
+    Bucket -->|Eventos de objetos| Events[Bus predeterminado de EventBridge]
 ```
 
-One Python 3.12 Lambda processes repositories sequentially: 512 MB, 300-second
-timeout, account unreserved concurrency, no VPC, and seven-day log retention. DynamoDB uses
-on-demand billing. The S3 bucket and GitHub secret are imported, not created by the
-stack. The bucket owner manages SSE-S3, versioning, public access blocking,
-HTTPS-only access, and EventBridge notifications.
+Una Lambda con Python 3.12 procesa los repositorios secuencialmente: 512 MB, tiempo
+de espera de 300 segundos, concurrencia no reservada de la cuenta, sin VPC y
+retención de logs de siete días. DynamoDB utiliza facturación bajo demanda. El
+bucket S3 y el secreto de GitHub se importan; el stack no los crea. El propietario
+del bucket administra SSE-S3, el versionamiento, el bloqueo de acceso público,
+el acceso exclusivo por HTTPS y las notificaciones de EventBridge.
 
-## Prerequisites
+## Requisitos previos
 
-- Python 3.12, Node.js 22, and AWS CDK CLI >= 2.1149.0.
-- For deployment/demo: AWS CLI v2 and an authenticated AWS profile with permissions
-  to deploy the CDK stack, pass its roles, and inspect/invoke its resources.
-- Access to the configured Bedrock Converse model in the selected region.
-- An existing S3 bucket in the same account and region, configured with SSE-S3,
-  versioning, public access blocking, HTTPS-only access, and EventBridge events.
-  This stack references the bucket without changing its configuration or policy.
-- A GitHub organization and explicit repository list. The fine-grained PAT must
-  cover those repositories with Contents read/write and Metadata read-only; branch
-  rules must allow the README update.
-- Manually create the Secrets Manager secret `repomind/github` in the selected
-  region as JSON with a `GITHUB_TOKEN` key. Enter its value directly in Secrets
-  Manager, never in this repository, commands, logs, or environment variables.
+- Python 3.12, Node.js 22 y AWS CDK CLI >= 2.1149.0.
+- Para el despliegue y la demostración: AWS CLI v2 y un perfil de AWS autenticado
+  con permisos para desplegar el stack CDK, pasar sus roles e inspeccionar e invocar
+  sus recursos.
+- Acceso al modelo de Bedrock Converse configurado en la región seleccionada.
+- Un bucket S3 existente en la misma cuenta y región, configurado con SSE-S3,
+  versionamiento, bloqueo de acceso público, acceso exclusivo por HTTPS y eventos
+  de EventBridge. Este stack referencia el bucket sin cambiar su configuración ni
+  su política.
+- Una organización de GitHub y una lista explícita de repositorios. El PAT de
+  permisos detallados debe cubrir esos repositorios con lectura/escritura en
+  Contents y solo lectura en Metadata; las reglas de rama deben permitir la
+  actualización del README.
+- Crear manualmente el secreto `repomind/github` en Secrets Manager, en la región
+  seleccionada, como JSON con la clave `GITHUB_TOKEN`. Introducir su valor
+  directamente en Secrets Manager, nunca en este repositorio, comandos, logs ni
+  variables de entorno.
 
-Deployment access does not automatically grant manual invocation or inspection.
-The operator needs `lambda:InvokeFunction` on the deployed function and read
-permissions for any resources inspected during the demonstration.
+El acceso de despliegue no concede automáticamente permisos de invocación manual
+ni de inspección. El operador necesita `lambda:InvokeFunction` sobre la función
+desplegada y permisos de lectura para los recursos inspeccionados durante la
+demostración.
 
-## Local setup
+## Configuración local
 
-Run from the project root. The commands below use PowerShell and CDK CLI 2.1150.0.
-Dependencies are pinned in `requirements.txt`: AWS CDK v2/constructs for infrastructure
-and Boto3 for AWS APIs. GitHub HTTP and tests use the Python standard library.
+Ejecutar desde la raíz del proyecto. Los siguientes comandos usan PowerShell y
+CDK CLI 2.1150.0. Las versiones de las dependencias están fijadas en
+`requirements.txt`: AWS CDK v2/constructs para la infraestructura y Boto3 para las
+API de AWS. Las peticiones HTTP a GitHub y las pruebas usan la biblioteca estándar
+de Python.
 
 ```powershell
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
-$documentationBucket = "YOUR_DOCUMENTATION_BUCKET" # Replace locally with your existing bucket.
+$documentationBucket = "YOUR_DOCUMENTATION_BUCKET" # Sustituir localmente por el bucket existente.
 npx --yes aws-cdk@2.1150.0 synth --no-lookups --quiet -c "documentation_bucket_name=$documentationBucket"
 ```
 
-An installed compatible `cdk` CLI can replace `npx --yes aws-cdk@2.1150.0`.
-On other operating systems, create the environment with `python3.12 -m venv .venv`
-and activate it with `source .venv/bin/activate`. Synthesis writes local artifacts
-to ignored `cdk.out/`; it does not deploy resources or invoke Bedrock.
+Un CLI `cdk` compatible instalado puede sustituir a `npx --yes aws-cdk@2.1150.0`.
+En otros sistemas operativos, crear el entorno con `python3.12 -m venv .venv`
+y activarlo con `source .venv/bin/activate`. La síntesis escribe artefactos locales
+en `cdk.out/`, excluido de Git; no despliega recursos ni invoca Bedrock.
 
-## Configuration
+## Configuración
 
-Configure non-sensitive values in `cdk.json` or override them with CDK context:
+Configurar valores no sensibles en `cdk.json` o sobrescribirlos mediante el contexto de CDK:
 
 ```powershell
 npx --yes aws-cdk@2.1150.0 synth --no-lookups -c "documentation_bucket_name=$documentationBucket" -c organization=YOUR_ORGANIZATION -c repositories=payment-service,order-service
 ```
 
-| Context key | Default | Purpose |
+| Clave de contexto | Valor predeterminado | Propósito |
 | --- | --- | --- |
-| `organization` | `repomind-ai-lab` | Organization containing the configured repositories. |
-| `repositories` | `["payment-service", "order-service"]` | Explicit list; CLI overrides use comma-separated names. |
-| `engine_repository` | `repomind-ai` | Repository excluded from processing; set to its actual name. |
-| `secret_name` | `repomind/github` | Existing secret in the deployment region. |
-| `documentation_bucket_name` | `YOUR_DOCUMENTATION_BUCKET` | Required override: existing destination bucket in the same account and region. |
-| `model_id` | `amazon.nova-micro-v1:0` | Converse model; IAM is scoped to this model. |
-| `region` | `us-east-1` | AWS deployment region. |
-| `schedule_expression` | `cron(0 8 * * ? *)` | Daily at 08:00 in the configured time zone. |
-| `schedule_timezone` | `America/Bogota` | Scheduler time zone. |
-| `schedule_enabled` | `false` | Keep disabled during development and the manual demo. |
-| `max_files` | `20` | Maximum selected paths and source file reads. |
-| `max_file_bytes` | `20000` | Maximum bytes per source file; larger files are skipped. |
-| `max_context_bytes` | `100000` | Combined system prompt and serialized repository context. |
-| `max_output_tokens` | `4096` | Maximum generated tokens; incomplete output is rejected. |
+| `organization` | `repomind-ai-lab` | Organización que contiene los repositorios configurados. |
+| `repositories` | `["payment-service", "order-service"]` | Lista explícita; al sobrescribirla por CLI se usan nombres separados por comas. |
+| `engine_repository` | `repomind-ai` | Repositorio excluido del procesamiento; indicar su nombre real. |
+| `secret_name` | `repomind/github` | Secreto existente en la región de despliegue. |
+| `documentation_bucket_name` | `YOUR_DOCUMENTATION_BUCKET` | Sustitución obligatoria: bucket de destino existente en la misma cuenta y región. |
+| `model_id` | `amazon.nova-micro-v1:0` | Modelo de Converse; los permisos IAM se limitan a este modelo. |
+| `region` | `us-east-1` | Región de despliegue en AWS. |
+| `schedule_expression` | `cron(0 8 * * ? *)` | Todos los días a las 08:00 en la zona horaria configurada. |
+| `schedule_timezone` | `America/Bogota` | Zona horaria del programador. |
+| `schedule_enabled` | `false` | Mantener deshabilitado durante el desarrollo y la demostración manual. |
+| `max_files` | `20` | Máximo de rutas seleccionadas y lecturas de archivos fuente. |
+| `max_file_bytes` | `20000` | Máximo de bytes por archivo fuente; los archivos mayores se omiten. |
+| `max_context_bytes` | `100000` | Tamaño combinado del prompt del sistema y el contexto serializado del repositorio. |
+| `max_output_tokens` | `4096` | Máximo de tokens generados; se rechaza la salida incompleta. |
 
-Keep the real bucket name out of versioned files. Set `$documentationBucket` locally
-and pass `-c "documentation_bucket_name=$documentationBucket"` on each synth, diff,
-deploy, or destroy command. Synthesis rejects the example marker, a missing value,
-or an empty value. CLI context overrides are not saved; repeat any other `-c`
-overrides on subsequent commands as well. Lambda receives non-sensitive
-configuration through environment variables and retrieves the PAT at runtime.
-Region comes from the CDK environment. There is one stack, `RepoMindDocumentation`;
-the DynamoDB table and daily schedule have fixed names, so use one installation
-per account/region.
+Mantener el nombre real del bucket fuera de los archivos versionados. Definir
+`$documentationBucket` localmente y pasar
+`-c "documentation_bucket_name=$documentationBucket"` en cada comando synth, diff,
+deploy o destroy. La síntesis rechaza el marcador de ejemplo y los valores ausentes
+o vacíos. Las sustituciones de contexto por CLI no se guardan; repetir también
+cualquier otro parámetro `-c` en los comandos posteriores. Lambda recibe la
+configuración no sensible mediante variables de entorno y recupera el PAT durante
+la ejecución. La región proviene del entorno de CDK. Existe un único stack,
+`RepoMindDocumentation`; la tabla DynamoDB y la programación diaria tienen nombres
+fijos, por lo que debe usarse una instalación por cuenta y región.
 
-Context and file sizes use UTF-8 bytes. Changed files are prioritized, followed by manifests and
-other supported source/configuration text. Sensitive paths, credential patterns,
-binary content, symlinks, build artifacts, and downloaded dependencies are excluded.
-Reads use a fixed commit SHA so the context represents one repository snapshot.
+Los tamaños del contexto y de los archivos se miden en bytes UTF-8. Se priorizan
+los archivos modificados, seguidos de los manifiestos y otros archivos de texto
+compatibles de código y configuración. Se excluyen rutas sensibles, patrones de
+credenciales, contenido binario, enlaces simbólicos, artefactos de compilación y
+dependencias descargadas. Las lecturas usan un SHA de commit fijo para que el
+contexto represente una única instantánea del repositorio.
 
-Bedrock uses Converse with temperature 0.1. Incomplete, empty, credential-bearing,
-or whole-document code-fenced responses are rejected. The independent generation
-instructions are in `src/prompt.txt`.
+Bedrock utiliza Converse con temperatura 0.1. Se rechazan respuestas incompletas,
+vacías, con credenciales o con todo el documento encerrado en un bloque de código.
+Las instrucciones independientes de generación están en `src/prompt.txt`.
 
-## Local tests
+## Pruebas locales
 
 ```powershell
 python -m unittest discover -s tests -v
 ```
 
-Tests mock GitHub HTTPS and Bedrock Converse; they do not contact remote services.
+Las pruebas simulan GitHub HTTPS y Bedrock Converse; no contactan servicios remotos.
 
-The Lambda runtime includes Boto3; the asset contains only files from `src/`.
+El entorno de ejecución de Lambda incluye Boto3; el paquete contiene únicamente
+archivos de `src/`.
 
-## Authorized deployment
+## Despliegue autorizado
 
-Bootstrap, deployment, Lambda invocations, and remote repository writes require
-explicit authorization and can incur AWS charges. These commands are instructions;
-local synthesis and unit tests do not execute deployment or live invocations.
+El bootstrap, el despliegue, las invocaciones de Lambda y las escrituras en
+repositorios remotos requieren autorización explícita y pueden generar cargos de
+AWS. Estos comandos son instrucciones; la síntesis local y las pruebas unitarias
+no ejecutan despliegues ni invocaciones reales.
 
-After setting the real organization and repositories in `cdk.json`, select your
-AWS profile and verify the intended account. Bootstrap only if that account/region
-does not already have a compatible CDK bootstrap stack.
+Después de configurar la organización y los repositorios reales en `cdk.json`,
+seleccionar el perfil de AWS y verificar la cuenta de destino. Ejecutar bootstrap
+solo si esa cuenta y región todavía no tienen un stack de bootstrap CDK compatible.
 
 ```powershell
 $env:AWS_PROFILE = "YOUR_AWS_PROFILE"
-$region = "us-east-1" # Match cdk.json.
-$documentationBucket = "YOUR_DOCUMENTATION_BUCKET" # Replace with the existing bucket.
+$region = "us-east-1" # Debe coincidir con cdk.json.
+$documentationBucket = "YOUR_DOCUMENTATION_BUCKET" # Sustituir por el bucket existente.
 aws sts get-caller-identity
-# Only if bootstrap is needed and separately authorized:
+# Solo si se necesita bootstrap y cuenta con autorización independiente:
 npx --yes aws-cdk@2.1150.0 bootstrap "aws://YOUR_ACCOUNT_ID/$region"
 npx --yes aws-cdk@2.1150.0 deploy RepoMindDocumentation -c "documentation_bucket_name=$documentationBucket" -c schedule_enabled=false
 ```
 
-Keep the scheduler disabled until the manual demonstration succeeds. To enable it,
-redeploy with `-c schedule_enabled=true`; use `false` to disable it again. To change
-the time, edit `schedule_expression`/`schedule_timezone` and redeploy. Deployment
-requires normal CDK IAM-change approval; no PAT value is passed to CDK.
+Mantener el programador deshabilitado hasta completar correctamente la demostración
+manual. Para habilitarlo, volver a desplegar con `-c schedule_enabled=true`; usar
+`false` para deshabilitarlo de nuevo. Para cambiar el horario, editar
+`schedule_expression`/`schedule_timezone` y volver a desplegar. El despliegue
+requiere la aprobación habitual de CDK para cambios IAM; no se pasa el valor del
+PAT a CDK.
 
-Changing `documentation_bucket_name` updates Lambda's destination, scoped write
-permissions, and bucket outputs. The previously stack-created bucket is retained
-when this update is deployed. Existing README objects are not copied and DynamoDB
-checkpoints are preserved. To populate the new bucket, make a relevant change in
-each repository and invoke Lambda manually; a push alone does not trigger it.
-Unchanged repositories remain skipped. The scheduler stays disabled.
+Cambiar `documentation_bucket_name` actualiza el destino de Lambda, sus permisos
+de escritura limitados y las salidas del bucket. El bucket creado anteriormente
+por el stack se conserva al desplegar esta actualización. Los objetos README
+existentes no se copian y se preservan los puntos de control de DynamoDB. Para
+poblar el nuevo bucket, realizar un cambio relevante en cada repositorio e invocar
+Lambda manualmente; un push por sí solo no la activa. Los repositorios sin cambios
+siguen omitiéndose. El programador permanece deshabilitado.
 
-## Synchronization
+## Sincronización
 
-Manual and scheduled invocations process the same explicit repository list; event
-payloads cannot add repositories. The PAT is retrieved from Secrets Manager once
-per invocation. Each repository is isolated so an error does not stop the next one.
-Results report `synced`, `skipped`, `recovered`, `deferred`, or `error` per repository.
+Las invocaciones manuales y programadas procesan la misma lista explícita de
+repositorios; el contenido del evento no puede agregar repositorios. El PAT se
+recupera de Secrets Manager una vez por invocación. Cada repositorio se procesa de
+forma aislada para que un error no detenga el siguiente. Los resultados informan
+`synced`, `skipped`, `recovered`, `deferred` o `error` por repositorio.
 
-The engine compares the current branch head with DynamoDB. Unchanged snapshots
-and complete comparisons containing only excluded files skip Bedrock. Human README
-edits remain relevant regardless of commit author or message. An unchanged generated
-README is mirrored to S3 without a GitHub commit.
+El motor compara el último commit de la rama actual con DynamoDB. Las instantáneas
+sin cambios y las comparaciones completas que solo contienen archivos excluidos
+omiten Bedrock. Las ediciones humanas del README siguen siendo relevantes sin
+importar el autor o el mensaje del commit. Si el README generado no cambia, se
+replica en S3 sin crear un commit en GitHub.
 
-Before publishing, DynamoDB stores `pending_source_sha` and `pending_readme_hash`.
-The README update checks the branch head and existing README blob SHA. The returned
-commit parent and subsequent head checks detect concurrent changes. An advanced
-branch defers synchronization rather than recording the stale snapshot as synced.
+Antes de publicar, DynamoDB guarda `pending_source_sha` y `pending_readme_hash`.
+La actualización del README comprueba el último commit de la rama y el SHA del
+blob del README existente. El padre del commit devuelto y las comprobaciones
+posteriores del último commit detectan cambios concurrentes. Si la rama avanza,
+se aplaza la sincronización en lugar de registrar la instantánea obsoleta como
+sincronizada.
 
-S3 receives the exact UTF-8 README published to GitHub. Only after S3 succeeds and
-the head is rechecked does DynamoDB record `status=synced`, `last_sync_at`, and
-`last_processed_commit_sha` (the synchronized head, including an automated README
-commit when created). `documentation_commit_sha` tracks the last confirmed engine
-documentation commit. Using the synchronized head as the next comparison baseline
-prevents automation loops without ignoring human changes.
+S3 recibe exactamente el README en UTF-8 publicado en GitHub. Solo después de que
+la escritura en S3 tenga éxito y se vuelva a comprobar el último commit, DynamoDB
+registra `status=synced`, `last_sync_at` y `last_processed_commit_sha` (el último
+commit sincronizado, incluido el commit automático del README si se creó).
+`documentation_commit_sha` registra el último commit de documentación confirmado
+del motor. Usar el último commit sincronizado como base de la siguiente comparación
+evita ciclos de automatización sin ignorar cambios humanos.
 
-If publication succeeds but S3 or the final state write fails, the next invocation
-recognizes the expected README by its hash and retries the mirror without regenerating
-it. A lost GitHub response is recoverable in the same way. New human code is still
-processed, and a human-modified README becomes input to a new generation. Pending
-fields are removed only after successful synchronization.
+Si la publicación tiene éxito pero falla S3 o la escritura final del estado, la
+siguiente invocación reconoce el README esperado por su hash y reintenta la réplica
+sin regenerarlo. Una respuesta perdida de GitHub se recupera de la misma manera.
+El nuevo código humano sigue procesándose y un README modificado por una persona
+se convierte en entrada para una nueva generación. Los campos pendientes solo se
+eliminan después de una sincronización exitosa.
 
-## Authorized demonstration
+## Demostración autorizada
 
-The following steps contact AWS and can update the configured GitHub repositories.
-Run them only with deployment/cost/repository-write authorization. No service code
-needs to be executed. Keep repository edits paused while comparing snapshots.
+Los siguientes pasos contactan AWS y pueden actualizar los repositorios de GitHub
+configurados. Ejecutarlos únicamente con autorización para el despliegue, los
+costos y las escrituras en repositorios. No es necesario ejecutar código de los
+servicios. Pausar las ediciones de los repositorios al comparar instantáneas.
 
-### 1. Resolve stack outputs and invoke manually
+### 1. Obtener las salidas del stack e invocar manualmente
 
 ```powershell
-$region = "us-east-1" # Match the deployed region.
+$region = "us-east-1" # Debe coincidir con la región desplegada.
 $organization = "YOUR_ORGANIZATION"
 $repository = "payment-service"
 $outputs = aws cloudformation describe-stacks --stack-name RepoMindDocumentation --region $region --query "Stacks[0].Outputs" --output json | ConvertFrom-Json
@@ -209,11 +233,12 @@ aws lambda invoke --function-name $functionName --region $region --invocation-ty
 Get-Content -LiteralPath "cdk.out/demo-result.json"
 ```
 
-The CLI HTTP status alone does not prove success: inspect the response payload and
-any `FunctionError`. Initial synchronization should report `synced` per repository.
-GitHub receives `docs(repomind): automated README update` only if Markdown changed.
+El estado HTTP del CLI por sí solo no demuestra el éxito: inspeccionar el contenido
+de la respuesta y cualquier `FunctionError`. La sincronización inicial debe informar
+`synced` por repositorio. GitHub recibe `docs(repomind): automated README update`
+solo si cambió el Markdown.
 
-### 2. Verify state and identical Markdown
+### 2. Verificar el estado y la igualdad del Markdown
 
 ```powershell
 aws dynamodb get-item --table-name repomind-repositories --key "repository_id={S=$organization/$repository}" --consistent-read --region $region
@@ -222,122 +247,135 @@ $logGroup = aws lambda get-function-configuration --function-name $functionName 
 aws logs tail $logGroup --since 10m --region $region
 ```
 
-Check `status=synced`, `last_processed_commit_sha`, `documentation_commit_sha`, and
-`last_sync_at`; pending fields should be absent. From the authenticated GitHub web
-UI, download the raw root README at `last_processed_commit_sha` and save it unchanged
-as `cdk.out/README.github.md`. Compare its bytes with the S3 copy:
+Comprobar `status=synced`, `last_processed_commit_sha`, `documentation_commit_sha`
+y `last_sync_at`; no deben existir campos pendientes. Desde la interfaz web de
+GitHub con una sesión autenticada, descargar el README raíz en formato sin procesar
+del commit `last_processed_commit_sha` y guardarlo sin cambios como
+`cdk.out/README.github.md`. Comparar sus bytes con la copia de S3:
 
 ```powershell
 (Get-FileHash "cdk.out/README.github.md" -Algorithm SHA256).Hash -eq (Get-FileHash "cdk.out/README.s3.md" -Algorithm SHA256).Hash
 ```
 
-The result must be `True`. Repeat for `order-service` by changing `$repository`.
+El resultado debe ser `True`. Repetir para `order-service` cambiando `$repository`.
 
-### 3. Repeat without changes, then demonstrate an update
+### 3. Repetir sin cambios y demostrar una actualización
 
-Repeat the Lambda invocation from step 1 without editing either repository. Results
-should be `skipped`, with no new documentation commit. In an isolated demonstration
-window, the Bedrock `Invocations` metric for the selected model should not increase;
-unit tests separately assert that generation is not called for unchanged snapshots.
+Repetir la invocación de Lambda del paso 1 sin editar ninguno de los repositorios.
+Los resultados deben ser `skipped`, sin un nuevo commit de documentación. Durante
+un intervalo aislado de demostración, la métrica `Invocations` de Bedrock para el
+modelo seleccionado no debe aumentar; las pruebas unitarias comprueban por separado
+que no se llama a la generación para instantáneas sin cambios.
 
-With repository-write authorization, make a small user-visible code/configuration
-change in one sample repository through the GitHub UI. Invoke Lambda again, inspect
-the README against the new code, and repeat the GitHub/S3/state checks. A changed
-generated README creates one documentation commit; identical output creates none.
-Invoke once more to confirm `skipped` and absence of an automation loop.
+Con autorización de escritura en el repositorio, realizar un pequeño cambio de
+código o configuración visible para el usuario en uno de los repositorios de
+ejemplo mediante la interfaz de GitHub. Invocar Lambda de nuevo, contrastar el
+README con el código nuevo y repetir las comprobaciones de GitHub, S3 y estado.
+Si el README generado cambia, se crea un commit de documentación; una salida
+idéntica no crea ninguno. Invocar una vez más para confirmar `skipped` y la ausencia
+de un ciclo de automatización.
 
-Recovery from S3 failure, lost GitHub responses, and state-write failure is exercised
-by local mocks. A live failure-injection experiment needs separate authorization;
-it is not necessary to run the normal demonstration.
+La recuperación ante fallos de S3, respuestas perdidas de GitHub y fallos de
+escritura del estado se prueba con simulaciones locales. Un experimento de inyección
+de fallos en el entorno real requiere autorización independiente; no es necesario
+para realizar la demostración normal.
 
-### Verified demonstration
+### Demostración verificada
 
-Live validation in `us-east-1` on 2026-12-13:
+Validación en el entorno real en `us-east-1` el 2026-12-13:
 
-| Invocation | payment-service | order-service |
+| Invocación | payment-service | order-service |
 | --- | --- | --- |
-| Initial generation | `synced` | `synced` |
-| No changes | `skipped` | `skipped` |
-| User added shipment tracking | `skipped` | `synced` |
-| Final no-change repeat | `skipped` | `skipped` |
+| Generación inicial | `synced` | `synced` |
+| Sin cambios | `skipped` | `skipped` |
+| El usuario añadió seguimiento de envíos | `skipped` | `synced` |
+| Repetición final sin cambios | `skipped` | `skipped` |
 
-The user added shipment tracking; the automated README update documented
-`GET` and `PATCH /orders/{order_id}/tracking`. GitHub README blob hashes matched
-the S3 bytes for both repositories, and DynamoDB had no pending checkpoints.
-Bedrock recorded three model invocations: two initial generations and one update.
-The scheduler remains disabled; phase acceptance results are in
+El usuario añadió seguimiento de envíos; la actualización automática del README
+documentó `GET` y `PATCH /orders/{order_id}/tracking`. Los hashes de los blobs del
+README de GitHub coincidieron con los bytes de S3 para ambos repositorios y
+DynamoDB no tenía puntos de control pendientes. Bedrock registró tres invocaciones
+del modelo: dos generaciones iniciales y una actualización. El programador
+permanece deshabilitado; los resultados de aceptación de las fases están en
 `TASKS.md`.
 
-## S3 handoff to Knowledge Engine
+## Entrega en S3 a Knowledge Engine
 
-| Output | Use |
+| Salida | Uso |
 | --- | --- |
-| `DocumentationBucketName` | Read the mirrored Markdown objects. |
-| `DocumentationBucketArn` | Scope the consuming component's IAM permissions. |
-| `ProcessorFunctionName` | Invoke and inspect the Documentation Engine. |
-| `ScheduleArn` | Identify the daily schedule. |
+| `DocumentationBucketName` | Leer los objetos Markdown replicados. |
+| `DocumentationBucketArn` | Limitar los permisos IAM del componente consumidor. |
+| `ProcessorFunctionName` | Invocar e inspeccionar Documentation Engine. |
+| `ScheduleArn` | Identificar la programación diaria. |
 
-Object key: `repositories/{organization}/{repository}/README.md`. Each update
-overwrites the current object and creates an S3 version when bucket versioning is
-enabled. Content type is `text/markdown; charset=utf-8`. The bucket owner must enable
-EventBridge notifications to publish to the default bus in the same account/region.
-A consumer can match `source=aws.s3`,
-`detail-type=Object Created`, and `detail.bucket.name` equal to the bucket output,
-then filter `detail.object.key` by the `repositories/` prefix and `/README.md` suffix.
+Clave del objeto: `repositories/{organization}/{repository}/README.md`. Cada
+actualización sobrescribe el objeto actual y crea una versión en S3 cuando el
+versionamiento del bucket está habilitado. El tipo de contenido es
+`text/markdown; charset=utf-8`. El propietario del bucket debe habilitar las
+notificaciones de EventBridge para publicar en el bus predeterminado de la misma
+cuenta y región. Un consumidor puede buscar coincidencias con `source=aws.s3`,
+`detail-type=Object Created` y `detail.bucket.name` igual a la salida del bucket,
+y luego filtrar `detail.object.key` por el prefijo `repositories/` y el sufijo
+`/README.md`.
 
-The consuming team owns event rules, read permissions, indexing, and vectorization.
-No consumer rule, Knowledge Base, vector store, or Query Engine is created here.
+El equipo consumidor es responsable de las reglas de eventos, los permisos de
+lectura, la indexación y la vectorización. Aquí no se crean reglas de consumo,
+Knowledge Base, almacenes vectoriales ni Query Engine.
 
-## Troubleshooting
+## Solución de problemas
 
-| Result/symptom | Check |
+| Resultado o síntoma | Qué revisar |
 | --- | --- |
-| `deferred` | Branch changed during processing. Retry once edits have settled. |
-| `error` with `GitHubError` | PAT scope, repository names, GitHub limits, and branch write rules. |
-| `error` with `ClientError` | AWS IAM, model availability, region, bucket/table, and existing secret. |
-| Initialization failure | Required configuration and the secret's JSON `GITHUB_TOKEN` key. |
-| Incomplete generation or oversized input | Context/output limits and repository size; truncated trees are rejected. |
+| `deferred` | La rama cambió durante el procesamiento. Reintentar cuando terminen las ediciones. |
+| `error` con `GitHubError` | Alcance del PAT, nombres de repositorios, límites de GitHub y reglas de escritura de la rama. |
+| `error` con `ClientError` | IAM de AWS, disponibilidad del modelo, región, bucket/tabla y secreto existente. |
+| Fallo de inicialización | Configuración obligatoria y clave `GITHUB_TOKEN` del JSON del secreto. |
+| Generación incompleta o entrada demasiado grande | Límites de contexto/salida y tamaño del repositorio; se rechazan árboles truncados. |
 
-Logs include repository/status and exception class, not exception bodies or source
-content. Per-repository failures are reported in the payload; retry manually or on
-the next daily execution. Two repositories share the 300-second Lambda budget;
-keep the explicit list and context small for this MVP.
+Los logs incluyen el repositorio, el estado y la clase de excepción, pero no el
+contenido de las excepciones ni del código fuente. Los fallos por repositorio se
+informan en el contenido de la respuesta; reintentar manualmente o en la siguiente
+ejecución diaria. Dos repositorios comparten los 300 segundos disponibles de
+Lambda; mantener reducidos la lista explícita y el contexto para este MVP.
 
-## Authorized resource cleanup
+## Eliminación autorizada de recursos
 
-Capture bucket name/ARN and function name before destroying the stack. Disable the
-schedule and wait for any running invocation to finish. With explicit removal
-authorization, destroy only the Documentation Engine stack:
+Registrar el nombre y ARN del bucket y el nombre de la función antes de destruir
+el stack. Deshabilitar la programación y esperar a que termine cualquier invocación
+en curso. Con autorización explícita de eliminación, destruir únicamente el stack
+de Documentation Engine:
 
 ```powershell
 npx --yes aws-cdk@2.1150.0 deploy RepoMindDocumentation -c "documentation_bucket_name=$documentationBucket" -c schedule_enabled=false
 npx --yes aws-cdk@2.1150.0 destroy RepoMindDocumentation -c "documentation_bucket_name=$documentationBucket"
 ```
 
-Lambda, its IAM roles, Scheduler, and the log group are removed. The
-`repomind-repositories` table uses **RETAIN** and continues to exist after stack
-removal. The imported destination bucket is externally managed and is not deleted.
-The previously stack-created bucket also remains retained after the bucket switch.
-Any table or bucket cleanup requires separate authorization and coordination with
-its owner and Knowledge Engine, including preservation of shared data and handling
-of **all object versions and delete markers**.
+Se eliminan Lambda, sus roles IAM, Scheduler y el grupo de logs. La tabla
+`repomind-repositories` utiliza **RETAIN** y sigue existiendo después de eliminar
+el stack. El bucket de destino importado se administra externamente y no se
+elimina. El bucket creado anteriormente por el stack también permanece retenido
+después del cambio de bucket. Cualquier limpieza de tablas o buckets requiere
+autorización independiente y coordinación con su propietario y Knowledge Engine,
+incluida la conservación de datos compartidos y el tratamiento de **todas las
+versiones de objetos y los marcadores de eliminación**.
 
-The imported GitHub secret is not deleted. CDK bootstrap resources are separate and
-may be shared; they are not removed by this stack's destroy command. GitHub README
-commits remain in the test repositories. Retained resources can continue to incur
-storage costs, and the fixed table name must be resolved before a fresh installation.
+El secreto importado de GitHub no se elimina. Los recursos de bootstrap CDK son
+independientes y pueden ser compartidos; el comando destroy de este stack no los
+elimina. Los commits del README en GitHub permanecen en los repositorios de prueba.
+Los recursos retenidos pueden seguir generando costos de almacenamiento y debe
+resolverse el conflicto con el nombre fijo de la tabla antes de una instalación nueva.
 
-## Project structure
+## Estructura del proyecto
 
 ```text
-app.py                       CDK entry point
-cdk.json                     Non-sensitive context defaults
-infrastructure/stack.py      Single AWS stack
-src/handler.py               Sequential synchronization and checkpoints
-src/github_client.py         Minimal GitHub REST operations
-src/documentation.py         Context selection and Converse generation
-src/prompt.txt               Independent generation instructions
-tests/test_documentation.py  HTTP/context/model unit tests
-tests/test_handler.py        Synchronization and recovery unit tests
-AGENTS.md / TASKS.md          Development rules and phase acceptance evidence
+app.py                       Punto de entrada de CDK
+cdk.json                     Valores predeterminados de contexto no sensibles
+infrastructure/stack.py      Único stack de AWS
+src/handler.py               Sincronización secuencial y puntos de control
+src/github_client.py         Operaciones REST mínimas de GitHub
+src/documentation.py         Selección de contexto y generación con Converse
+src/prompt.txt               Instrucciones independientes de generación
+tests/test_documentation.py  Pruebas unitarias de HTTP, contexto y modelo
+tests/test_handler.py        Pruebas unitarias de sincronización y recuperación
+AGENTS.md / TASKS.md          Reglas de desarrollo y evidencia de aceptación por fase
 ```

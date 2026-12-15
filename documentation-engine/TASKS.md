@@ -213,3 +213,10 @@ El usuario confirmó que el bucket existe en la misma cuenta y región y aceptó
 **Validación de fase 8:** 30 pruebas aprobadas. Síntesis local correcta con `-c documentation_bucket_name=...` usando el destino real; template inspeccionado: variable Lambda y permisos limitados a los dos README conservan el destino esperado. Síntesis sin override rechazada con el mensaje de configuración requerido; comprobación directa del stack confirma el rechazo de valores ausentes, en blanco y del marcador. `git diff --check` correcto. Búsqueda en archivos versionados sin ID de cuenta ni nombres físicos de recursos retirados; el único patrón de llave privada detectado es un marcador ficticio de una prueba existente.
 
 **Fase 8 completada.** Configuración real suministrada por parámetro explícito. Artefactos locales bajo `cdk.out/` excluidos por Git. La organización pública de prueba y los nombres lógicos/configurables del proyecto se conservan. No se modificó el historial ni la infraestructura desplegada; no se ejecutaron commits ni pushes.
+
+## Fase 9 — Traducción del README al español
+
+- [x] Traducir el README del Documentation Engine al español por solicitud del usuario, incluidas tablas, etiquetas del diagrama y comentarios de ejemplo.
+- [x] Revisar el diff para conservar comandos, rutas, identificadores técnicos y contenido operativo.
+
+**Validación:** diff revisado y `git diff --check` sin errores de espacios en blanco. Traducción completada; sin pendientes de esta fase.
